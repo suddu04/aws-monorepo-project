@@ -1,0 +1,114 @@
+name: Provision AWS Infrastructure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: monorepo-lab-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_REGION: us-east-1
+      AWS_PAGER: ""
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::147303436477:role/monorepo-lab-github-role
+          aws-region: us-east-1
+          allowed-account-ids: "147303436477"
+
+      - name: Create ECR repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for SERVICE in user-service product-service order-service
+          do
+            REPO="monorepo-lab/$SERVICE"
+
+            if RESULT=$(aws ecr describe-repositories \
+              --repository-names "$REPO" 2>&1)
+            then
+              echo "$REPO already exists"
+
+            elif [[ "$RESULT" == *RepositoryNotFoundException* ]]
+            then
+              aws ecr create-repository \
+                --repository-name "$REPO" \
+                --image-tag-mutability IMMUTABLE
+
+              echo "Created $REPO"
+
+            else
+              echo "$RESULT"
+              exit 1
+            fi
+          done
+
+      - name: Create CloudWatch log groups
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for SERVICE in user-service product-service order-service
+          do
+            GROUP="/ecs/monorepo-lab/$SERVICE"
+
+            EXISTING=$(aws logs describe-log-groups \
+              --log-group-name-prefix "$GROUP" \
+              --query "logGroups[?logGroupName=='$GROUP'].logGroupName | [0]" \
+              --output text)
+
+            if [[ "$EXISTING" != "$GROUP" ]]
+            then
+              aws logs create-log-group \
+                --log-group-name "$GROUP"
+            fi
+
+            aws logs put-retention-policy \
+              --log-group-name "$GROUP" \
+              --retention-in-days 1
+
+            echo "Log group ready: $GROUP"
+          done
+
+      - name: Create ECS cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          STATUS=$(aws ecs describe-clusters \
+            --clusters monorepo-lab-cluster \
+            --query "clusters[0].status" \
+            --output text)
+
+          if [[ "$STATUS" != "ACTIVE" ]]
+          then
+            aws ecs create-cluster \
+              --cluster-name monorepo-lab-cluster \
+              --settings name=containerInsights,value=disabled
+          else
+            echo "ECS cluster already exists"
+          fi
+
+      - name: Verify AWS infrastructure
+        run: |
+          aws ecr describe-repositories \
+            --repository-names \
+            monorepo-lab/user-service \
+            monorepo-lab/product-service \
+            monorepo-lab/order-service
+
+          aws ecs describe-clusters \
+            --clusters monorepo-lab-cluster

@@ -28,14 +28,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
+    defaults:
+      run:
+        shell: bash
+
     concurrency:
       group: monorepo-lab-${{ inputs.service }}
       cancel-in-progress: false
 
     steps:
 
+      # STEP 1: Checkout source code
+
       - name: Checkout code
         uses: actions/checkout@v6
+
+      # STEP 2: Authenticate with AWS
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.3
@@ -44,12 +52,16 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           allowed-account-ids: '147303436477'
 
+      # STEP 3: Verify network infrastructure
+
       - name: Verify network stack
         run: |
           aws cloudformation describe-stacks \
             --stack-name monorepo-lab-network \
             --query 'Stacks[0].Outputs' \
             --output table
+
+      # STEP 4: Login to Amazon ECR
 
       - name: Login to Amazon ECR
         run: |
@@ -63,9 +75,12 @@ jobs:
 
           echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
 
+      # STEP 5: Build Docker image
+
       - name: Build Docker image
         run: |
           IMAGE_TAG="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
           IMAGE="$REGISTRY/monorepo-lab/$SERVICE:$IMAGE_TAG"
 
           docker build \
@@ -73,6 +88,8 @@ jobs:
             "services/$SERVICE"
 
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      # STEP 6: Test Docker container
 
       - name: Test Docker container
         run: |
@@ -83,18 +100,42 @@ jobs:
             -p "127.0.0.1:$PORT:$PORT" \
             "$IMAGE"
 
-          curl --fail \
-            --retry 15 \
-            --retry-delay 2 \
-            --retry-connrefused \
-            "http://127.0.0.1:$PORT/health" || {
-              docker logs smoke-test
-              exit 1
-            }
+          echo "Waiting for $SERVICE to become healthy..."
+
+          for i in $(seq 1 30); do
+
+            if curl --fail --silent --show-error \
+              --connect-timeout 2 \
+              --max-time 5 \
+              "http://127.0.0.1:$PORT/health"; then
+
+              echo ""
+              echo "Container health check passed"
+              exit 0
+
+            fi
+
+            echo "Attempt $i failed. Retrying..."
+            sleep 2
+
+          done
+
+          echo "Container health check failed"
+
+          docker logs smoke-test
+
+          exit 1
+
+      # STEP 7: Push Docker image to ECR
 
       - name: Push image to ECR
         run: |
           docker push "$IMAGE"
+
+          echo "Image successfully pushed to ECR"
+          echo "$IMAGE"
+
+      # STEP 8: Register ECS task definition
 
       - name: Register ECS task definition
         run: |
@@ -109,6 +150,10 @@ jobs:
             --output text)
 
           echo "TASK_ARN=$TASK_ARN" >> "$GITHUB_ENV"
+
+          echo "Task definition registered: $TASK_ARN"
+
+      # STEP 9: Create or update ECS service
 
       - name: Create or update ECS service
         run: |
@@ -128,19 +173,24 @@ jobs:
           SG=$(get_output EcsSecurityGroup)
 
           case "$SERVICE" in
+
             user-service)
               TG=$(get_output UserTargetGroup)
               ;;
+
             product-service)
               TG=$(get_output ProductTargetGroup)
               ;;
+
             order-service)
               TG=$(get_output OrderTargetGroup)
               ;;
+
             *)
               echo "Unknown service"
               exit 1
               ;;
+
           esac
 
           STATUS=$(aws ecs describe-services \
@@ -148,6 +198,8 @@ jobs:
             --services "$SERVICE" \
             --query 'services[0].status' \
             --output text)
+
+          echo "Current ECS service status: $STATUS"
 
           if [ "$STATUS" = "ACTIVE" ]; then
 
@@ -181,11 +233,26 @@ jobs:
 
           fi
 
+      # STEP 10: Wait for deployment
+
       - name: Wait for deployment
         run: |
-          aws ecs wait services-stable \
+          echo "Waiting for ECS service to become stable..."
+
+          if ! aws ecs wait services-stable \
             --cluster "$ECS_CLUSTER" \
-            --services "$SERVICE"
+            --services "$SERVICE"; then
+
+            echo "Deployment failed"
+
+            aws ecs describe-services \
+              --cluster "$ECS_CLUSTER" \
+              --services "$SERVICE" \
+              --query 'services[0].events[0:5]'
+
+            exit 1
+
+          fi
 
           ACTIVE_TASK=$(aws ecs describe-services \
             --cluster "$ECS_CLUSTER" \
@@ -194,15 +261,45 @@ jobs:
             --output text)
 
           if [ "$ACTIVE_TASK" != "$TASK_ARN" ]; then
+
             echo "Deployment failed or rolled back"
             exit 1
+
           fi
 
-          echo "Deployment successful"
+          echo "ECS deployment successful"
+
+      # STEP 11: Show deployment status
+
+      - name: Show ECS service status
+        run: |
+          aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$SERVICE" \
+            --query 'services[0].{Service:serviceName,Status:status,Desired:desiredCount,Running:runningCount,Pending:pendingCount}' \
+            --output table
+
+      # STEP 12: Show Application URL
 
       - name: Show Application URL
         run: |
-          aws cloudformation describe-stacks \
+          ALB_DNS=$(aws cloudformation describe-stacks \
             --stack-name monorepo-lab-network \
-            --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue" \
-            --output text
+            --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue | [0]" \
+            --output text)
+
+          case "$SERVICE" in
+
+            user-service)
+              echo "Application URL: http://$ALB_DNS/users"
+              ;;
+
+            product-service)
+              echo "Application URL: http://$ALB_DNS/products"
+              ;;
+
+            order-service)
+              echo "Application URL: http://$ALB_DNS/orders"
+              ;;
+
+          esac

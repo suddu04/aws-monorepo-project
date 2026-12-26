@@ -1,0 +1,21 @@
+name: Deploy User Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'services/user-service/**'
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/service-pipeline.yml
+    with:
+      service: user-service
+      port: 3001

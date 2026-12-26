@@ -1,33 +1,35 @@
 {
-  "family": "monorepo-lab-user-service",
-  "networkMode": "awsvpc",
-  "requiresCompatibilities": ["FARGATE"],
-  "cpu": "256",
-  "memory": "512",
-  "executionRoleArn": "arn:aws:iam::147303436477:role/monorepo-lab-ecs-execution-role",
-  "runtimePlatform": {
-    "cpuArchitecture": "X86_64",
-    "operatingSystemFamily": "LINUX"
-  },
-  "containerDefinitions": [
-    {
-      "name": "user-service",
-      "image": "placeholder",
-      "essential": true,
-      "portMappings": [
-        {
-          "containerPort": 3002,
-          "protocol": "tcp"
-        }
-      ],
-      "logConfiguration": {
-        "logDriver": "awslogs",
-        "options": {
-          "awslogs-group": "/ecs/monorepo-lab/user-service",
-          "awslogs-region": "us-east-1",
-          "awslogs-stream-prefix": "ecs"
-        }
-      }
-    }
-  ]
+    "runtimePlatform":  {
+                            "operatingSystemFamily":  "LINUX",
+                            "cpuArchitecture":  "X86_64"
+                        },
+    "networkMode":  "awsvpc",
+    "cpu":  "256",
+    "requiresCompatibilities":  [
+                                    "FARGATE"
+                                ],
+    "containerDefinitions":  [
+                                 {
+                                     "portMappings":  [
+                                                          {
+                                                              "protocol":  "tcp",
+                                                              "containerPort":  3003
+                                                          }
+                                                      ],
+                                     "logConfiguration":  {
+                                                              "logDriver":  "awslogs",
+                                                              "options":  {
+                                                                              "awslogs-region":  "us-east-1",
+                                                                              "awslogs-stream-prefix":  "ecs",
+                                                                              "awslogs-group":  "/ecs/monorepo-lab/order-service"
+                                                                          }
+                                                          },
+                                     "name":  "order-service",
+                                     "essential":  true,
+                                     "image":  "placeholder"
+                                 }
+                             ],
+    "family":  "monorepo-lab-order-service",
+    "executionRoleArn":  "arn:aws:iam::147303436477:role/monorepo-lab-ecs-execution-role",
+    "memory":  "512"
 }

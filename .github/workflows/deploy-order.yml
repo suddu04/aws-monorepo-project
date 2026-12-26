@@ -1,0 +1,21 @@
+name: Deploy Order Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'services/order-service/**'
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/service-pipeline.yml
+    with:
+      service: order-service
+      port: 3003

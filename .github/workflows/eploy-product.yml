@@ -1,0 +1,21 @@
+name: Deploy Product Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'services/product-service/**'
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/service-pipeline.yml
+    with:
+      service: product-service
+      port: 3002

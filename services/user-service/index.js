@@ -1,7 +1,7 @@
 const http = require("node:http");
 
 const PORT = 3001;
-const version = "v1";
+const version = "v2";
 
 http.createServer((req, res) => {
   res.setHeader("Content-Type", "application/json");

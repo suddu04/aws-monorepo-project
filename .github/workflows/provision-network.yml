@@ -1,0 +1,55 @@
+name: Provision AWS Network
+
+on:
+  workflow_dispatch:
+    inputs:
+      client_cidr:
+        description: Your public IPv4 address with /32
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::147303436477:role/monorepo-lab-github-role
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Validate template
+        run: |
+          aws cloudformation validate-template \
+            --template-body file://infrastructure/network.yml
+
+      - name: Deploy network infrastructure
+        env:
+          CLIENT_CIDR: ${{ inputs.client_cidr }}
+        run: |
+          python3 -c 'import ipaddress,os; n=ipaddress.IPv4Network(os.environ["CLIENT_CIDR"]); assert n.prefixlen==32, "Use a /32 address"'
+
+          aws cloudformation deploy \
+            --stack-name monorepo-lab-network \
+            --template-file infrastructure/network.yml \
+            --parameter-overrides "AllowedClientCidr=$CLIENT_CIDR" \
+            --no-fail-on-empty-changeset
+
+      - name: Show infrastructure outputs
+        run: |
+          aws cloudformation describe-stacks \
+            --stack-name monorepo-lab-network \
+            --query 'Stacks[0].Outputs' \
+            --output table

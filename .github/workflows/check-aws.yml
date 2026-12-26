@@ -1,0 +1,23 @@
+name: Check AWS Connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::147303436477:role/monorepo-lab-github-role
+          aws-region: us-east-1
+          allowed-account-ids: "147303436477"
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
